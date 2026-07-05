@@ -1,0 +1,9 @@
+name: work
+root: /srv/app
+windows:
+  - name: editor
+    command: nvim
+  - name: shell
+    command: bash
+  - name: logs
+    command: tail -f /var/log/app.log
