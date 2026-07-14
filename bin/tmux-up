@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+set -eu
+
+usage() {
+    cat <<'EOF'
+Usage: tmux-up --layout NAME [--session NAME] [--config DIR] [--dry-run]
+       tmux-up --list [--config DIR]
+       tmux-up --check LAYOUT [--config DIR]
+EOF
+}
+
+fail() {
+    printf '%s\n' "$1" >&2
+    exit "${2:-2}"
+}
+
+script_dir=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+. "$script_dir/lib/layouts.sh"
+
+config_dir=$script_dir/layouts
+layout=""
+session="main"
+mode=start
+
+while [ "$#" -gt 0 ]; do
+    case $1 in
+        --layout) layout=${2:-}; shift 2 ;;
+        --session) session=${2:-}; shift 2 ;;
+        --config) config_dir=${2:-}; shift 2 ;;
+        --list) mode=list; shift ;;
+        --check) mode=check; layout=${2:-}; shift 2 ;;
+        --dry-run) mode=dry; shift ;;
+        -h|--help) usage; exit 0 ;;
+        *) fail "unknown option: $1" ;;
+    esac
+done
+
+[ -d "$config_dir" ] || fail "layout directory not found: $config_dir"
+
+if [ "$mode" = list ]; then
+    layout_names "$config_dir"
+    exit 0
+fi
+
+[ -n "$layout" ] || fail "a layout name is required"
+file=$(layout_path "$config_dir" "$layout")
+[ -f "$file" ] || fail "unknown layout: $layout"
+
+if [ "$mode" = check ]; then
+    layout_validate "$file" || exit 1
+    printf 'layout %s ok\n' "$layout"
+    exit 0
+fi
+
+root=$(layout_field "$file" root)
+windows=$(layout_windows "$file")
+
+if [ "$mode" = dry ]; then
+    printf 'tmux new-session -d -s %s -c %s\n' "$session" "$root"
+    while IFS="$(printf '\t')" read -r win cmd; do
+        [ -n "$win" ] || continue
+        printf 'tmux new-window -t %s -n %s -c %s %s\n' "$session" "$win" "$root" "$cmd"
+    done <<EOF
+$windows
+EOF
+    exit 0
+fi
+
+first=1
+while IFS="$(printf '\t')" read -r win cmd; do
+    [ -n "$win" ] || continue
+    if [ "$first" -eq 1 ]; then
+        tmux new-session -d -s "$session" -n "$win" -c "$root" "$cmd"
+        first=0
+    else
+        tmux new-window -t "$session" -n "$win" -c "$root" "$cmd"
+    fi
+done <<EOF
+$windows
+EOF
+
+printf 'session %s ready with %s windows\n' "$session" "$(layout_window_count "$file")"

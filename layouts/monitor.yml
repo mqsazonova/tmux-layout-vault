@@ -1,0 +1,7 @@
+name: monitor
+root: /var/log
+windows:
+  - name: tail
+    command: tail -f /var/log/syslog
+  - name: top
+    command: top
